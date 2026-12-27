@@ -1,0 +1,1631 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Virtual Museum & Portfolio Gallery — Live 3D Experience</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & Playfair Display -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Playfair+Display:ital,wght@0,500;0,700;1,500&display=swap" rel="stylesheet">
+    <!-- Three.js r128 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+            background-color: #0e1116;
+            color: #f8fafc;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none;
+        }
+        .font-serif-display {
+            font-family: 'Playfair Display', serif;
+        }
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+        .glass {
+            background: rgba(14, 18, 25, 0.78);
+            backdrop-filter: blur(18px);
+            -webkit-backdrop-filter: blur(18px);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+        }
+        .glass-light {
+            background: rgba(255, 255, 255, 0.08);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.16);
+        }
+        .btn-glow {
+            transition: all 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+        .btn-glow:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 28px rgba(217, 174, 95, 0.35);
+        }
+        .dpad-btn {
+            background: rgba(15, 18, 24, 0.68);
+            backdrop-filter: blur(8px);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            color: #fff;
+            border-radius: 0.75rem;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: background 0.15s;
+        }
+        .dpad-btn:active {
+            background: rgba(217, 174, 95, 0.55);
+        }
+        #crosshair {
+            width: 8px;
+            height: 8px;
+            border-radius: 9999px;
+            border: 1.5px solid rgba(255, 255, 255, 0.7);
+            box-shadow: 0 0 8px rgba(0, 0, 0, 0.5);
+            pointer-events: none;
+            transition: transform 0.2s, border-color 0.2s, background 0.2s;
+        }
+        #crosshair.active {
+            transform: scale(1.9);
+            border-color: #f5c975;
+            background: rgba(245, 201, 117, 0.35);
+        }
+        .custom-scroll::-webkit-scrollbar {
+            width: 6px;
+        }
+        .custom-scroll::-webkit-scrollbar-track {
+            background: rgba(255,255,255,0.05);
+            border-radius: 999px;
+        }
+        .custom-scroll::-webkit-scrollbar-thumb {
+            background: rgba(217, 174, 95, 0.5);
+            border-radius: 999px;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- 3D WebGL Canvas -->
+    <div id="canvas-container"></div>
+
+    <!-- Center Reticle -->
+    <div id="crosshair-wrap" class="fixed inset-0 flex items-center justify-center pointer-events-none z-10 opacity-0 transition-opacity duration-500">
+        <div id="crosshair"></div>
+    </div>
+
+    <!-- Hover Tooltip -->
+    <div id="hover-tooltip" class="fixed z-20 pointer-events-none opacity-0 transition-opacity duration-150 px-3.5 py-2 rounded-full glass text-xs sm:text-sm font-medium tracking-wide text-amber-200 flex items-center gap-2 whitespace-nowrap" style="transform: translate(-50%, -140%);">
+        <span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+        <span id="hover-tooltip-text">Click to inspect</span>
+    </div>
+
+    <!-- Toast Notification Banner -->
+    <div id="toast-msg" class="fixed top-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full glass text-xs sm:text-sm font-medium text-amber-200 opacity-0 pointer-events-none transition-opacity duration-300"></div>
+
+    <!-- Top HUD Bar -->
+    <header id="hud-bar" class="fixed top-0 left-0 right-0 z-20 p-3 sm:p-4 flex flex-wrap items-center justify-between gap-2 pointer-events-none opacity-0 transition-opacity duration-500">
+        <!-- Left: Zone & Live Online Counter -->
+        <div class="pointer-events-auto flex items-center gap-2">
+            <div class="glass px-3.5 py-2 rounded-2xl flex items-center gap-2.5">
+                <div class="w-2.5 h-2.5 rounded-full bg-amber-400 shadow-[0_0_10px_rgba(251,191,36,0.8)]"></div>
+                <div>
+                    <div class="text-[10px] uppercase tracking-widest text-slate-400 font-semibold leading-none mb-0.5">Zone</div>
+                    <div id="zone-name" class="text-xs sm:text-sm font-semibold text-white leading-tight">Grand Atrium</div>
+                </div>
+            </div>
+
+            <!-- Live Online Counter Button -->
+            <button id="btn-online" class="glass px-3.5 py-2 rounded-2xl flex items-center gap-2 hover:border-emerald-400/50 transition">
+                <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                <span id="online-count" class="text-xs sm:text-sm font-semibold text-emerald-300">1 Online</span>
+            </button>
+        </div>
+
+        <!-- Right: Actions -->
+        <div class="pointer-events-auto flex items-center gap-1.5 sm:gap-2">
+            <button id="btn-music-toggle" class="glass px-3 py-2 rounded-2xl text-xs sm:text-sm font-medium text-white hover:text-amber-300 transition flex items-center gap-1.5">
+                <svg class="w-4 h-4 text-amber-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-3"/></svg>
+                <span class="hidden sm:inline">Music (30+)</span>
+            </button>
+
+            <button id="btn-editor" class="hidden glass px-3 py-2 rounded-2xl text-xs sm:text-sm font-medium text-white hover:text-amber-300 transition flex items-center gap-1.5">
+                <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
+                <span class="hidden sm:inline">Edit Museum</span>
+            </button>
+
+            <button id="btn-map" class="glass px-3 py-2 rounded-2xl text-xs sm:text-sm font-medium text-white hover:text-amber-300 transition flex items-center gap-1.5">
+                <svg class="w-4 h-4 text-amber-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7"/></svg>
+                <span class="hidden sm:inline">Map</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- Bottom Controls: Touch D-Pad + Mini Hints -->
+    <div id="mobile-controls" class="fixed bottom-4 left-4 right-4 z-20 flex items-end justify-between pointer-events-none opacity-0 transition-opacity duration-500">
+        <div class="pointer-events-auto grid grid-cols-3 gap-1.5 w-36 sm:w-40 md:opacity-65 hover:opacity-100 transition-opacity">
+            <div></div>
+            <button id="pad-up" class="dpad-btn h-11" aria-label="Move Forward">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 15l7-7 7 7"/></svg>
+            </button>
+            <div></div>
+            <button id="pad-left" class="dpad-btn h-11" aria-label="Move Left">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/></svg>
+            </button>
+            <button id="pad-down" class="dpad-btn h-11" aria-label="Move Backward">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+            </button>
+            <button id="pad-right" class="dpad-btn h-11" aria-label="Move Right">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+            </button>
+        </div>
+
+        <div class="hidden sm:flex glass px-4 py-2 rounded-full text-xs text-slate-300 items-center gap-3 pointer-events-auto">
+            <span><kbd class="px-1.5 py-0.5 rounded bg-white/15 text-white font-semibold">WASD</kbd> Walk</span>
+            <span class="text-white/25">•</span>
+            <span><kbd class="px-1.5 py-0.5 rounded bg-white/15 text-white font-semibold">Drag</kbd> Look</span>
+            <span class="text-white/25">•</span>
+            <span><kbd class="px-1.5 py-0.5 rounded bg-white/15 text-white font-semibold">Click</kbd> Frames / Attendants</span>
+        </div>
+    </div>
+
+    <!-- Floating Compact Music Player HUD -->
+    <div id="music-player-panel" class="fixed bottom-4 right-4 z-30 hidden w-80 max-w-[calc(100vw-2rem)] glass rounded-3xl overflow-hidden flex-col">
+        <div class="flex items-center justify-between px-4 py-3 border-b border-white/10">
+            <div class="flex items-center gap-2 min-w-0">
+                <span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse shrink-0"></span>
+                <div class="min-w-0">
+                    <div class="text-[10px] uppercase tracking-widest text-amber-300 font-semibold">Continuous Playlist (30 Slots)</div>
+                    <div id="player-track-title" class="text-xs font-semibold text-white truncate">01. Atrium Lounge Ambience</div>
+                </div>
+            </div>
+            <button id="music-close" class="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white shrink-0">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+            </button>
+        </div>
+
+        <div class="p-4 space-y-3">
+            <!-- Transport Controls -->
+            <div class="flex items-center justify-center gap-3">
+                <button id="btn-shuffle" class="p-2 rounded-xl text-slate-400 hover:text-white transition" title="Shuffle">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg>
+                </button>
+                <button id="btn-prev-track" class="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white transition" title="Previous">
+                    <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg>
+                </button>
+                <button id="btn-play-pause" class="w-11 h-11 rounded-full bg-gradient-to-r from-amber-500 to-yellow-500 text-slate-950 flex items-center justify-center shadow-lg hover:scale-105 transition" title="Play / Pause">
+                    <svg id="icon-play" class="w-5 h-5 ml-0.5" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+                    <svg id="icon-pause" class="w-5 h-5 hidden" fill="currentColor" viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
+                </button>
+                <button id="btn-next-track" class="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white transition" title="Next">
+                    <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
+                </button>
+                <button id="btn-loop" class="p-2 rounded-xl text-amber-400 hover:text-amber-300 transition" title="Loop Playlist">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+                </button>
+            </div>
+
+            <!-- Volume -->
+            <div class="flex items-center gap-2 text-xs text-slate-400">
+                <span>Vol</span>
+                <input id="volume-slider" type="range" min="0" max="1" step="0.01" value="0.5" class="flex-1 accent-amber-400 cursor-pointer">
+            </div>
+
+            <!-- Add Song Controls -->
+            <div class="pt-2 border-t border-white/10 flex gap-1.5">
+                <label class="flex-1 cursor-pointer text-center px-2.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-[11px] font-semibold text-white transition">
+                    + Upload MP3
+                    <input id="upload-mp3-input" type="file" accept="audio/*" class="hidden">
+                </label>
+                <button id="btn-toggle-playlist" class="flex-1 px-2.5 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-[11px] font-semibold text-amber-300 transition">
+                    Playlist (30)
+                </button>
+            </div>
+
+            <!-- Expandable Playlist Drawer -->
+            <div id="playlist-drawer" class="hidden max-h-48 overflow-y-auto custom-scroll space-y-1 pt-2 border-t border-white/10"></div>
+        </div>
+    </div>
+
+    <!-- Welcome / Name-Only Entry Overlay -->
+    <div id="welcome-overlay" class="fixed inset-0 z-40 flex items-center justify-center p-4 bg-black/35 transition-opacity duration-700">
+        <div class="glass max-w-lg w-full rounded-3xl p-7 sm:p-9 text-center relative overflow-hidden">
+            <div class="absolute -top-24 -left-24 w-56 h-56 rounded-full bg-amber-500/20 blur-3xl pointer-events-none"></div>
+            <div class="absolute -bottom-24 -right-24 w-56 h-56 rounded-full bg-emerald-500/15 blur-3xl pointer-events-none"></div>
+
+            <div class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full glass-light text-[11px] uppercase tracking-[0.2em] text-amber-300 font-semibold mb-4">
+                <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+                Live Multiplayer 3D Museum
+            </div>
+
+            <h1 class="font-serif-display text-3xl sm:text-4xl font-bold text-white tracking-tight mb-2">
+                Virtual Museum &amp; <span class="text-amber-300 italic">Portfolio</span>
+            </h1>
+            <p class="text-slate-300 text-xs sm:text-sm leading-relaxed max-w-md mx-auto mb-6">
+                Enter your name to spawn inside a living 3D gallery with real-time visitors, uniformed museum attendants, 16+ exhibits, and a continuous 30+ song playlist.
+            </p>
+
+            <div class="max-w-xs mx-auto space-y-3 mb-6">
+                <input id="visitor-name-input" type="text" maxlength="24" placeholder="Enter your name (e.g., Tunde)"
+                    class="w-full px-4 py-3.5 rounded-2xl bg-white/10 border border-white/20 text-white placeholder-slate-400 text-sm text-center focus:outline-none focus:border-amber-400 transition">
+                <button id="btn-enter" class="btn-glow w-full px-8 py-3.5 rounded-2xl bg-gradient-to-r from-amber-500 to-yellow-500 text-slate-950 font-bold text-sm sm:text-base tracking-wide flex items-center justify-center gap-2">
+                    <span>Enter Museum</span>
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 7l5 5m0 0l-5 5m5-5H6"/></svg>
+                </button>
+            </div>
+
+            <div class="grid grid-cols-3 gap-2 pt-4 border-t border-white/10 text-left">
+                <div class="bg-white/5 rounded-2xl p-2.5">
+                    <div class="text-[10px] uppercase tracking-wider text-amber-300 font-semibold mb-0.5">Live</div>
+                    <div class="text-[11px] text-slate-200">See online visitors</div>
+                </div>
+                <div class="bg-white/5 rounded-2xl p-2.5">
+                    <div class="text-[10px] uppercase tracking-wider text-emerald-300 font-semibold mb-0.5">Guides</div>
+                    <div class="text-[11px] text-slate-200">Ask attendants</div>
+                </div>
+                <div class="bg-white/5 rounded-2xl p-2.5">
+                    <div class="text-[10px] uppercase tracking-wider text-sky-300 font-semibold mb-0.5">Edit</div>
+                    <div class="text-[11px] text-slate-200">Upload photos live</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Online Visitors Modal -->
+    <div id="online-modal" class="fixed inset-0 z-40 hidden items-center justify-center p-4 bg-black/65 backdrop-blur-sm">
+        <div class="glass max-w-md w-full rounded-3xl overflow-hidden">
+            <div class="flex items-center justify-between px-6 py-4 border-b border-white/10">
+                <div class="flex items-center gap-2">
+                    <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span>
+                    <h3 class="font-serif-display text-xl font-bold text-white">Online Visitors</h3>
+                </div>
+                <button id="online-close" class="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+                </button>
+            </div>
+            <div id="online-list" class="p-5 max-h-80 overflow-y-auto custom-scroll space-y-2"></div>
+        </div>
+    </div>
+
+    <!-- Exhibit Inspection Modal -->
+    <div id="exhibit-modal" class="fixed inset-0 z-40 hidden items-center justify-center p-4 bg-black/65 backdrop-blur-sm">
+        <div class="glass max-w-4xl w-full rounded-3xl overflow-hidden flex flex-col md:flex-row max-h-[90vh] relative">
+            <button id="exhibit-close" class="absolute top-4 right-4 z-10 w-9 h-9 rounded-full bg-black/50 hover:bg-black/80 text-white flex items-center justify-center border border-white/20">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+            </button>
+            <div class="md:w-3/5 bg-slate-950/90 flex items-center justify-center p-5 sm:p-8 border-b md:border-b-0 md:border-r border-white/10">
+                <div class="w-full rounded-xl overflow-hidden shadow-2xl border border-amber-200/20 bg-slate-900">
+                    <img id="exhibit-img" src="" alt="Exhibit preview" class="w-full h-auto max-h-[45vh] md:max-h-[65vh] object-contain mx-auto">
+                </div>
+            </div>
+            <div class="md:w-2/5 p-6 sm:p-8 flex flex-col justify-between overflow-y-auto custom-scroll">
+                <div>
+                    <div class="flex items-center gap-2 mb-3">
+                        <span id="exhibit-category" class="px-3 py-1 rounded-full text-[11px] uppercase tracking-wider font-semibold bg-amber-500/20 text-amber-300 border border-amber-400/30">Category</span>
+                        <span id="exhibit-year" class="text-xs text-slate-400 font-medium">2026</span>
+                    </div>
+                    <h2 id="exhibit-title" class="font-serif-display text-2xl sm:text-3xl font-bold text-white mb-4 leading-snug">Exhibit Title</h2>
+                    <p id="exhibit-desc" class="text-slate-300 text-sm sm:text-base leading-relaxed mb-6">Description.</p>
+                    <div id="exhibit-meta" class="text-xs text-slate-400 bg-white/5 rounded-2xl p-3.5 border border-white/10 mb-6">Wing location</div>
+                </div>
+                <div class="flex items-center justify-between gap-2 pt-4 border-t border-white/10">
+                    <button id="btn-prev-exhibit" class="flex-1 px-4 py-2.5 rounded-xl glass-light hover:bg-white/15 text-xs sm:text-sm font-medium text-white transition">Previous</button>
+                    <button id="btn-next-exhibit" class="flex-1 px-4 py-2.5 rounded-xl bg-amber-500/90 hover:bg-amber-400 text-xs sm:text-sm font-semibold text-slate-950 transition">Next</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Ask the Attendant Q&A Modal -->
+    <div id="attendant-modal" class="fixed inset-0 z-40 hidden items-center justify-center p-4 bg-black/65 backdrop-blur-sm">
+        <div class="glass max-w-lg w-full rounded-3xl overflow-hidden flex flex-col max-h-[88vh]">
+            <div class="flex items-center justify-between px-6 py-4 bg-emerald-950/60 border-b border-emerald-400/25">
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-full bg-emerald-700 border-2 border-amber-400 flex items-center justify-center text-white font-bold text-sm" id="attendant-avatar-badge">T</div>
+                    <div>
+                        <div class="text-[10px] uppercase tracking-widest text-amber-300 font-semibold">Museum Attendant</div>
+                        <h3 id="attendant-name" class="text-base font-bold text-white">Attendant Name</h3>
+                    </div>
+                </div>
+                <button id="attendant-close" class="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+                </button>
+            </div>
+            <div class="p-5 overflow-y-auto custom-scroll space-y-4">
+                <div id="attendant-reply" class="bg-white/5 border border-white/10 rounded-2xl p-4 text-sm text-slate-200 leading-relaxed">
+                    Welcome! How can I guide you through the museum today?
+                </div>
+                <button id="attendant-teleport-btn" class="hidden w-full py-2.5 rounded-xl bg-amber-500/20 hover:bg-amber-500 text-amber-300 hover:text-slate-950 border border-amber-400/40 text-xs font-semibold transition">
+                    Take Me There →
+                </button>
+
+                <div>
+                    <div class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold mb-2">Quick Questions</div>
+                    <div id="attendant-quick-btns" class="grid grid-cols-1 sm:grid-cols-2 gap-2"></div>
+                </div>
+
+                <form id="attendant-form" class="flex gap-2 pt-2 border-t border-white/10">
+                    <input id="attendant-question-input" type="text" placeholder="Ask a custom question..." class="flex-1 px-3.5 py-2.5 rounded-xl bg-white/10 border border-white/20 text-xs sm:text-sm text-white placeholder-slate-400 focus:outline-none focus:border-emerald-400">
+                    <button type="submit" class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-semibold transition">Ask</button>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Video Theater Modal -->
+    <div id="video-modal" class="fixed inset-0 z-40 hidden items-center justify-center p-4 bg-black/75 backdrop-blur-md">
+        <div class="glass max-w-4xl w-full rounded-3xl overflow-hidden">
+            <div class="flex items-center justify-between px-6 py-4 border-b border-white/10">
+                <div>
+                    <div class="text-[10px] uppercase tracking-widest text-amber-300 font-semibold">Interactive Video Theater</div>
+                    <h3 class="text-lg font-bold text-white">Featured Presentation</h3>
+                </div>
+                <button id="video-close" class="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+                </button>
+            </div>
+            <div id="video-container" class="p-5 sm:p-6 bg-black/60"></div>
+        </div>
+    </div>
+
+    <!-- In-App Museum Editor Modal -->
+    <div id="editor-modal" class="fixed inset-0 z-40 hidden items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
+        <div class="glass max-w-3xl w-full rounded-3xl overflow-hidden max-h-[90vh] flex flex-col">
+            <div class="flex items-center justify-between px-6 py-4 border-b border-white/10">
+                <div>
+                    <div class="text-[10px] uppercase tracking-widest text-emerald-400 font-semibold">Owner Studio</div>
+                    <h3 class="font-serif-display text-2xl font-bold text-white">Live Museum Editor</h3>
+                </div>
+                <button id="editor-close" class="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+                </button>
+            </div>
+
+            <div class="p-6 overflow-y-auto custom-scroll space-y-6">
+                <!-- Video URL setting -->
+                <div class="bg-white/5 rounded-2xl p-4 border border-white/10 space-y-2">
+                    <label class="text-xs uppercase tracking-wider text-amber-300 font-semibold block">Video Theater URL (YouTube Embed or MP4)</label>
+                    <div class="flex gap-2">
+                        <input id="editor-video-url" type="text" placeholder="https://www.youtube.com/embed/..." class="flex-1 px-3 py-2 rounded-xl bg-black/30 border border-white/20 text-xs text-white">
+                        <button id="btn-save-video" class="px-4 py-2 rounded-xl bg-amber-500 text-slate-950 font-semibold text-xs hover:bg-amber-400">Save</button>
+                    </div>
+                </div>
+
+                <!-- Edit Exhibits -->
+                <div class="bg-white/5 rounded-2xl p-4 border border-white/10 space-y-3">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs uppercase tracking-wider text-amber-300 font-semibold">Edit Exhibits &amp; Upload Photos</span>
+                        <span class="text-[11px] text-slate-400">Updates 3D walls instantly</span>
+                    </div>
+                    <select id="editor-exhibit-select" class="w-full px-3 py-2.5 rounded-xl bg-slate-900 border border-white/20 text-xs sm:text-sm text-white"></select>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <input id="editor-ex-title" type="text" placeholder="Title" class="px-3 py-2 rounded-xl bg-black/30 border border-white/20 text-xs text-white">
+                        <input id="editor-ex-year" type="text" placeholder="Year" class="px-3 py-2 rounded-xl bg-black/30 border border-white/20 text-xs text-white">
+                    </div>
+                    <input id="editor-ex-category" type="text" placeholder="Category (e.g., Certificates)" class="w-full px-3 py-2 rounded-xl bg-black/30 border border-white/20 text-xs text-white">
+                    <textarea id="editor-ex-desc" rows="2" placeholder="Description..." class="w-full px-3 py-2 rounded-xl bg-black/30 border border-white/20 text-xs text-white"></textarea>
+                    <div class="flex flex-col sm:flex-row gap-2">
+                        <input id="editor-ex-img-url" type="text" placeholder="Paste image URL (https://...)" class="flex-1 px-3 py-2 rounded-xl bg-black/30 border border-white/20 text-xs text-white">
+                        <label class="cursor-pointer px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-semibold text-white text-center">
+                            Upload Photo
+                            <input id="editor-ex-file" type="file" accept="image/*" class="hidden">
+                        </label>
+                    </div>
+                    <button id="btn-save-exhibit" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs sm:text-sm transition">Save &amp; Update Wall Frame</button>
+                </div>
+
+                <!-- Custom Attendant Q&A -->
+                <div class="bg-white/5 rounded-2xl p-4 border border-white/10 space-y-2.5">
+                    <div class="text-xs uppercase tracking-wider text-amber-300 font-semibold">Add Custom Attendant Q&amp;A</div>
+                    <input id="editor-qa-q" type="text" placeholder="Question keyword (e.g., pricing, booking)" class="w-full px-3 py-2 rounded-xl bg-black/30 border border-white/20 text-xs text-white">
+                    <input id="editor-qa-a" type="text" placeholder="Answer the attendant should give..." class="w-full px-3 py-2 rounded-xl bg-black/30 border border-white/20 text-xs text-white">
+                    <button id="btn-add-qa" class="px-4 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500 text-amber-300 hover:text-slate-950 font-semibold text-xs transition">+ Add Q&amp;A Rule</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="login-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-black/70">
+        <form id="login-form" class="glass w-full max-w-xs rounded-3xl p-6 space-y-3">
+            <h3 class="font-serif-display text-xl">Owner sign-in</h3>
+            <input id="login-email" type="email" required placeholder="Email" class="w-full px-3 py-2 rounded-xl bg-black/30 border border-white/20 text-sm">
+            <input id="login-pass" type="password" required placeholder="Password" class="w-full px-3 py-2 rounded-xl bg-black/30 border border-white/20 text-sm">
+            <button class="w-full py-2 rounded-xl bg-amber-500 text-slate-950 font-semibold text-sm">Sign in</button>
+            <button type="button" id="login-cancel" class="w-full text-xs text-slate-400">Cancel</button>
+        </form>
+    </div>
+
+    <!-- Map / Directory Modal -->
+    <div id="map-modal" class="fixed inset-0 z-40 hidden items-center justify-center p-4 bg-black/65 backdrop-blur-sm">
+        <div class="glass max-w-3xl w-full rounded-3xl overflow-hidden max-h-[88vh] flex flex-col">
+            <div class="flex items-center justify-between px-6 py-4 border-b border-white/10">
+                <div>
+                    <div class="text-[10px] uppercase tracking-widest text-amber-300 font-semibold">Directory Console</div>
+                    <h3 class="font-serif-display text-2xl font-bold text-white">Museum Map &amp; Fast Travel</h3>
+                </div>
+                <button id="map-close" class="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+                </button>
+            </div>
+            <div class="p-6 overflow-y-auto custom-scroll space-y-5">
+                <div id="zone-teleport-grid" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3"></div>
+                <div>
+                    <div class="text-xs uppercase tracking-widest text-slate-400 font-semibold mb-2">All 16+ Exhibits</div>
+                    <div id="exhibit-directory-list" class="space-y-1.5"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="firebase-config.js"></script>
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, signInWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, setDoc, getDoc, onSnapshot, collection } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        /* =====================================================================
+           FIREBASE INITIALIZATION (Graceful fallback if env vars absent)
+        ===================================================================== */
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'virtual-museum-default';
+        let db = null, auth = null, user = null, userId = 'local-' + Math.random().toString(36).slice(2, 10);
+        let visitorName = 'Guest';
+        let myAvatarColor = '#38bdf8';
+
+        async function initFirebase() {
+            try {
+                const firebaseConfig = window.FIREBASE_CONFIG;
+                if (!firebaseConfig || firebaseConfig.apiKey.startsWith('PASTE')) return;
+                const app = initializeApp(firebaseConfig);
+                db = getFirestore(app);
+                auth = getAuth(app);
+
+                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                    const cred = await signInWithCustomToken(auth, __initial_auth_token);
+                    user = cred.user;
+                } else {
+                    const cred = await signInAnonymously(auth);
+                    user = cred.user;
+                }
+                userId = user.uid;
+                subscribeToMuseumConfig();
+                subscribeToPresence();
+            } catch (err) {
+                console.warn('Firebase running in offline/local mode:', err);
+            }
+        }
+
+        /* =====================================================================
+           DEFAULT DATA: 16 EXHIBITS, 4 ATTENDANTS, 30-SLOT PLAYLIST
+        ===================================================================== */
+        let VIDEO_EMBED_URL = "";
+
+        const TELEPORT_ZONES = [
+            { id: 'entrance', name: 'Entrance Atrium', desc: 'Main lobby & welcome desk', pos: { x: 0, z: 12.5 }, yaw: 0 },
+            { id: 'monument', name: 'Central Monument', desc: 'Sculptural centerpiece', pos: { x: 0, z: 4.5 }, yaw: 0 },
+            { id: 'about', name: 'About Me Wing', desc: 'West wall — 5 story frames', pos: { x: -4.8, z: 1.5 }, yaw: Math.PI / 2 },
+            { id: 'certificates', name: 'Certificates Wing', desc: 'East wall — 5 award frames', pos: { x: 4.8, z: 1.5 }, yaw: -Math.PI / 2 },
+            { id: 'projects', name: 'Projects Gallery', desc: 'North wall — 4 case studies', pos: { x: 0, z: -5.5 }, yaw: 0 },
+            { id: 'theater', name: 'Video Theater', desc: 'Giant cinema screen', pos: { x: 0, z: -8.5 }, yaw: 0 }
+        ];
+
+        const DEFAULT_EXHIBITS = [
+            // WEST WALL: ABOUT ME (5 frames)
+            { id: 'w1', title: 'Welcome to My Story', category: 'About Me', year: '2026', wing: 'West Wall', palette: ['#1e293b', '#334155', '#d9ae5f'], accent: '#d9ae5f', desc: 'A curated snapshot of my creative journey and mission.', pos: { x: -13.78, y: 2.35, z: 9.0 }, rotY: Math.PI / 2, w: 3.1, h: 2.2 },
+            { id: 'w2', title: 'The Working Studio', category: 'About Me', year: '2025', wing: 'West Wall', palette: ['#0f172a', '#1d4ed8', '#38bdf8'], accent: '#38bdf8', desc: 'Behind the scenes of daily creation, planning, and craft.', pos: { x: -13.78, y: 2.35, z: 4.5 }, rotY: Math.PI / 2, w: 3.1, h: 2.2 },
+            { id: 'w3', title: 'Philosophy & Values', category: 'About Me', year: '2025', wing: 'West Wall', palette: ['#1c1917', '#44403c', '#f59e0b'], accent: '#f59e0b', desc: 'Excellence, curiosity, and building lasting value for people.', pos: { x: -13.78, y: 2.35, z: 0.0 }, rotY: Math.PI / 2, w: 3.1, h: 2.2 },
+            { id: 'w4', title: 'Collaboration Moments', category: 'About Me', year: '2024', wing: 'West Wall', palette: ['#1e1b4b', '#4c1d95', '#a78bfa'], accent: '#a78bfa', desc: 'Highlights from working with talented teams across communities.', pos: { x: -13.78, y: 2.35, z: -4.5 }, rotY: Math.PI / 2, w: 3.1, h: 2.2 },
+            { id: 'w5', title: 'Vision & Next Chapter', category: 'About Me', year: '2026+', wing: 'West Wall', palette: ['#042f2e', '#115e59', '#2dd4bf'], accent: '#2dd4bf', desc: 'Future goals, upcoming innovations, and global partnerships.', pos: { x: -13.78, y: 2.35, z: -9.0 }, rotY: Math.PI / 2, w: 3.1, h: 2.2 },
+
+            // EAST WALL: CERTIFICATES & AWARDS (5 frames)
+            { id: 'e1', title: 'Excellence in Innovation', category: 'Certificates', year: '2025', wing: 'East Wall', palette: ['#292524', '#78350f', '#fbbf24'], accent: '#fbbf24', desc: 'Awarded for outstanding leadership and creative execution.', isCertificate: true, pos: { x: 13.78, y: 2.35, z: 9.0 }, rotY: -Math.PI / 2, w: 3.1, h: 2.2 },
+            { id: 'e2', title: 'Professional Certification', category: 'Certificates', year: '2024', wing: 'East Wall', palette: ['#064e3b', '#065f46', '#34d399'], accent: '#34d399', desc: 'Verified credential recognizing mastery of digital strategy.', isCertificate: true, pos: { x: 13.78, y: 2.35, z: 4.5 }, rotY: -Math.PI / 2, w: 3.1, h: 2.2 },
+            { id: 'e3', title: 'Community Impact Honors', category: 'Certificates', year: '2023', wing: 'East Wall', palette: ['#4c0519', '#831843', '#f472b6'], accent: '#f472b6', desc: 'Recognition for mentoring and empowering future creators.', isCertificate: true, pos: { x: 13.78, y: 2.35, z: 0.0 }, rotY: -Math.PI / 2, w: 3.1, h: 2.2 },
+            { id: 'e4', title: 'Leadership Diploma', category: 'Certificates', year: '2022', wing: 'East Wall', palette: ['#172554', '#1e40af', '#60a5fa'], accent: '#60a5fa', desc: 'Executive program completion in strategic leadership.', isCertificate: true, pos: { x: 13.78, y: 2.35, z: -4.5 }, rotY: -Math.PI / 2, w: 3.1, h: 2.2 },
+            { id: 'e5', title: 'Lifetime Distinction', category: 'Certificates', year: '2026', wing: 'East Wall', palette: ['#2e1065', '#581c87', '#c084fc'], accent: '#c084fc', desc: 'Honoring consistent impact and industry contributions.', isCertificate: true, pos: { x: 13.78, y: 2.35, z: -9.0 }, rotY: -Math.PI / 2, w: 3.1, h: 2.2 },
+
+            // NORTH WALL: FEATURED PROJECTS (4 frames flanking video screen)
+            { id: 'n1', title: 'Flagship Platform', category: 'Projects', year: '2026', wing: 'North Wall', palette: ['#0f172a', '#1e3a8a', '#60a5fa'], accent: '#60a5fa', desc: 'End-to-end digital platform delivering real-world impact.', pos: { x: -10.0, y: 2.35, z: -14.78 }, rotY: 0, w: 3.1, h: 2.2 },
+            { id: 'n2', title: 'Creative Showcase App', category: 'Projects', year: '2025', wing: 'North Wall', palette: ['#042f2e', '#115e59', '#2dd4bf'], accent: '#2dd4bf', desc: 'Mobile-first interactive experience built for engagement.', pos: { x: -6.2, y: 2.35, z: -14.78 }, rotY: 0, w: 3.1, h: 2.2 },
+            { id: 'n3', title: 'Smart Systems Hub', category: 'Projects', year: '2025', wing: 'North Wall', palette: ['#1e1b4b', '#312e81', '#818cf8'], accent: '#818cf8', desc: 'Automation and analytics dashboard streamlining operations.', pos: { x: 6.2, y: 2.35, z: -14.78 }, rotY: 0, w: 3.1, h: 2.2 },
+            { id: 'n4', title: 'Global Campaign', category: 'Projects', year: '2024', wing: 'North Wall', palette: ['#451a03', '#78350f', '#fbbf24'], accent: '#fbbf24', desc: 'High-reach storytelling campaign across multiple channels.', pos: { x: 10.0, y: 2.35, z: -14.78 }, rotY: 0, w: 3.1, h: 2.2 },
+
+            // SOUTH WALL: MILESTONES (2 frames flanking entrance)
+            { id: 's1', title: 'Early Foundations', category: 'Milestones', year: '2020', wing: 'South Wall', palette: ['#1f2937', '#374151', '#9ca3af'], accent: '#d9ae5f', desc: 'Where the journey began — passion, learning, and first steps.', pos: { x: -7.5, y: 2.35, z: 14.78 }, rotY: Math.PI, w: 3.4, h: 2.2 },
+            { id: 's2', title: 'Global Recognition', category: 'Milestones', year: '2026', wing: 'South Wall', palette: ['#0c4a6e', '#0369a1', '#38bdf8'], accent: '#38bdf8', desc: 'Connecting with audiences and collaborators worldwide.', pos: { x: 7.5, y: 2.35, z: 14.78 }, rotY: Math.PI, w: 3.4, h: 2.2 }
+        ];
+
+        let EXHIBITS = JSON.parse(JSON.stringify(DEFAULT_EXHIBITS));
+        let customQAs = [];
+
+        const ATTENDANTS = [
+            { id: 'att-tunde', name: 'Tunde (Head Guide)', badge: 'T', x: -2.4, z: 10.8, rotY: 0.4, zoneId: 'entrance', greeting: 'Welcome to the Virtual Museum! I am Tunde. Ask me anything about the gallery, certificates, or how to watch the featured video.' },
+            { id: 'att-amaka', name: 'Amaka (Awards Curator)', badge: 'A', x: 9.8, z: 1.5, rotY: -Math.PI / 2, zoneId: 'certificates', greeting: 'Hello! I curate the East Wing Certificates & Awards collection. Want to jump to any award?' },
+            { id: 'att-chidi', name: 'Chidi (Story Guide)', badge: 'C', x: -9.8, z: 1.5, rotY: Math.PI / 2, zoneId: 'about', greeting: 'Hi there! I oversee the About Me & Journey Wing on the West Wall. Feel free to ask about the founder’s story!' },
+            { id: 'att-zainab', name: 'Zainab (Theater Host)', badge: 'Z', x: 3.5, z: -10.5, rotY: -0.6, zoneId: 'theater', greeting: 'Welcome to the North Wing Video Theater & Projects Gallery! Click the giant screen to watch the presentation.' }
+        ];
+
+        // 30-Slot Continuous Playlist Structure
+        const PLAYLIST = Array.from({ length: 30 }, (_, i) => ({
+            id: i + 1,
+            title: `${String(i + 1).padStart(2, '0')}. ${[
+                'Atrium Lounge Ambience', 'Lagos Sunset Chill', 'Golden Hallway Pad', 'Midnight Gallery Groove',
+                'Warm Strings Breeze', 'Soft Horizon Echo', 'Velvet Reflections', 'Skylight Serenity',
+                'Timeless Marble', 'Afro-Chill Instrumental', 'Calm Curator Vibe', 'Evening Exhibition',
+                'Minimal Harmony', 'Dreaming in Gold', 'Quiet Courtyard', 'Starlit Atrium',
+                'Smooth Studio Flow', 'Modern Heritage', 'Peaceful Steps', 'Amber Glow',
+                'Classic Wood Tones', 'Gentle Momentum', 'Museum Nightfall', 'Coastal Breeze',
+                'Inspirational Pulse', 'Artisan Rhythm', 'Distant Horizon', 'Soft Piano Drift',
+                'Reflections in Motion', 'Grand Finale Theme'
+            ][i]}`,
+            url: '', // Owner can paste MP3 URL or upload file via player
+            freq: 130.81 * Math.pow(1.05946, i % 12) // Pleasant fallback harmonic root
+        }));
+
+        /* =====================================================================
+           THREE.JS SCENE GLOBALS
+        ===================================================================== */
+        let scene, camera, renderer, raycaster, pointer;
+        let interactables = [];
+        let exhibitMeshes = [];
+        let exhibitDataUrls = {};
+        let remoteAvatars = {}; // userId -> THREE.Group
+        let ambientNPCs = [];
+        let dustParticles = null;
+        let monumentGroup = null;
+        let hoveredObject = null;
+        let activeExhibitIndex = 0;
+        let activeAttendant = null;
+        let hasEntered = false;
+        let clock = new THREE.Clock();
+
+        const player = { x: 0, y: 1.72, z: 12.6, yaw: 0, pitch: 0, targetPos: null, targetYaw: null, speed: 5.8 };
+        const keys = { w: false, a: false, s: false, d: false, up: false, down: false, left: false, right: false };
+        let isDragging = false, dragMoved = false, lastPointer = { x: 0, y: 0 };
+        let lastPresenceSync = 0;
+
+        // Audio state
+        let audioEl = new Audio();
+        let audioCtx = null, ambientGain = null, synthOscs = [];
+        let currentTrackIdx = 0;
+        let isPlaying = false;
+        let isShuffle = false;
+        let isLoop = true;
+
+        /* =====================================================================
+           PROCEDURAL TEXTURES
+        ===================================================================== */
+        function createWoodFloorTexture() {
+            const c = document.createElement('canvas'); c.width = 512; c.height = 512;
+            const ctx = c.getContext('2d');
+            ctx.fillStyle = '#5c4636'; ctx.fillRect(0, 0, 512, 512);
+            const planks = 8, ph = 512 / planks;
+            for (let i = 0; i < planks; i++) {
+                const shade = 12 * Math.sin(i * 1.9);
+                ctx.fillStyle = `rgb(${128 + shade},${99 + shade * 0.8},${74 + shade * 0.6})`;
+                ctx.fillRect(0, i * ph, 512, ph - 2);
+                ctx.fillStyle = 'rgba(30,18,10,0.32)';
+                ctx.fillRect(((i * 173) % 400) + 50, i * ph, 2, ph);
+            }
+            const tex = new THREE.CanvasTexture(c);
+            tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+            tex.repeat.set(7, 7);
+            return tex;
+        }
+
+        function createWallTexture() {
+            const c = document.createElement('canvas'); c.width = 256; c.height = 256;
+            const ctx = c.getContext('2d');
+            ctx.fillStyle = '#f2efe9'; ctx.fillRect(0, 0, 256, 256);
+            for (let i = 0; i < 450; i++) {
+                ctx.fillStyle = `rgba(180,172,160,${Math.random() * 0.08})`;
+                ctx.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
+            }
+            const tex = new THREE.CanvasTexture(c);
+            tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+            tex.repeat.set(5, 2);
+            return tex;
+        }
+
+        function createNameTagSprite(text, bgColor = 'rgba(14,18,25,0.82)', borderColor = '#f5c975') {
+            const c = document.createElement('canvas'); c.width = 512; c.height = 110;
+            const ctx = c.getContext('2d');
+            ctx.fillStyle = bgColor;
+            ctx.beginPath();
+            ctx.roundRect(16, 16, 480, 78, 39);
+            ctx.fill();
+            ctx.strokeStyle = borderColor;
+            ctx.lineWidth = 4;
+            ctx.stroke();
+
+            ctx.fillStyle = '#ffffff';
+            ctx.font = 'bold 34px Inter, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(text, 256, 56);
+
+            const tex = new THREE.CanvasTexture(c);
+            const mat = new THREE.SpriteMaterial({ map: tex, transparent: true });
+            const sprite = new THREE.Sprite(mat);
+            sprite.scale.set(1.9, 0.42, 1);
+            return sprite;
+        }
+
+        function createExhibitCanvasTexture(ex) {
+            const c = document.createElement('canvas'); c.width = 1024; c.height = 700;
+            const ctx = c.getContext('2d');
+            const grad = ctx.createLinearGradient(0, 0, c.width, c.height);
+            grad.addColorStop(0, (ex.palette && ex.palette[0]) || '#1e293b');
+            grad.addColorStop(0.55, (ex.palette && ex.palette[1]) || '#334155');
+            grad.addColorStop(1, '#090b10');
+            ctx.fillStyle = grad; ctx.fillRect(0, 0, c.width, c.height);
+
+            const accent = ex.accent || '#d9ae5f';
+            if (ex.isCertificate) {
+                ctx.fillStyle = '#faf6ee'; ctx.fillRect(46, 46, c.width - 92, c.height - 92);
+                ctx.strokeStyle = accent; ctx.lineWidth = 8; ctx.strokeRect(72, 72, c.width - 144, c.height - 144);
+                ctx.fillStyle = '#78716c'; ctx.font = '600 22px Inter, sans-serif'; ctx.textAlign = 'center';
+                ctx.fillText('OFFICIAL CERTIFICATE OF RECOGNITION', c.width / 2, 185);
+                ctx.fillStyle = '#1c1917'; ctx.font = 'bold 52px Georgia, serif';
+                ctx.fillText(ex.title, c.width / 2, 315);
+                ctx.beginPath(); ctx.arc(c.width / 2, 505, 56, 0, Math.PI * 2);
+                ctx.fillStyle = accent; ctx.fill();
+                ctx.fillStyle = '#1c1917'; ctx.font = 'bold 28px Inter, sans-serif';
+                ctx.fillText(ex.year || '2026', c.width / 2, 515);
+            } else {
+                ctx.globalAlpha = 0.25; ctx.fillStyle = accent;
+                ctx.beginPath(); ctx.arc(800, 180, 220, 0, Math.PI * 2); ctx.fill();
+                ctx.globalAlpha = 1;
+                ctx.fillStyle = accent; ctx.fillRect(88, 120, 86, 8);
+                ctx.font = '600 24px Inter, sans-serif'; ctx.textAlign = 'left';
+                ctx.fillText(`${(ex.category || 'Exhibit').toUpperCase()}  •  ${ex.year || '2026'}`, 88, 182);
+                ctx.fillStyle = '#ffffff'; ctx.font = 'bold 62px Georgia, serif';
+                ctx.fillText(ex.title.slice(0, 28), 88, 295);
+                ctx.fillStyle = 'rgba(255,255,255,0.68)'; ctx.font = '400 24px Inter, sans-serif';
+                ctx.fillText('Click to inspect details', 88, 595);
+            }
+            exhibitDataUrls[ex.id] = c.toDataURL('image/png');
+            const tex = new THREE.CanvasTexture(c);
+            tex.anisotropy = 4;
+            return tex;
+        }
+
+        function createVideoWallTexture() {
+            const c = document.createElement('canvas'); c.width = 1280; c.height = 720;
+            const ctx = c.getContext('2d');
+            const grad = ctx.createLinearGradient(0, 0, 1280, 720);
+            grad.addColorStop(0, '#090b10'); grad.addColorStop(0.5, '#172033'); grad.addColorStop(1, '#0b0e14');
+            ctx.fillStyle = grad; ctx.fillRect(0, 0, 1280, 720);
+            ctx.beginPath(); ctx.arc(640, 340, 92, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(217,174,95,0.22)'; ctx.fill();
+            ctx.strokeStyle = '#f5c975'; ctx.lineWidth = 6; ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(618, 295); ctx.lineTo(688, 340); ctx.lineTo(618, 385); ctx.closePath();
+            ctx.fillStyle = '#fef3c7'; ctx.fill();
+            ctx.fillStyle = '#fff'; ctx.font = 'bold 48px Georgia, serif'; ctx.textAlign = 'center';
+            ctx.fillText('Interactive Video Theater', 640, 505);
+            ctx.fillStyle = '#f5c975'; ctx.font = '600 24px Inter, sans-serif';
+            ctx.fillText('CLICK TO WATCH FEATURED PRESENTATION', 640, 558);
+            return new THREE.CanvasTexture(c);
+        }
+
+        /* =====================================================================
+           3D HUMAN FIGURE BUILDER (NPCs, Attendants, Live Remote Players)
+        ===================================================================== */
+        function createPersonMesh(shirtColor, pantsColor, skinColor = '#8d5524', options = {}) {
+            const g = new THREE.Group();
+            const skinMat = new THREE.MeshStandardMaterial({ color: skinColor, roughness: 0.6 });
+            const shirtMat = new THREE.MeshStandardMaterial({ color: shirtColor, roughness: 0.55 });
+            const pantsMat = new THREE.MeshStandardMaterial({ color: pantsColor, roughness: 0.7 });
+
+            // Legs
+            const legGeo = new THREE.CylinderGeometry(0.11, 0.09, options.sitting ? 0.45 : 0.85, 10);
+            const leftLeg = new THREE.Mesh(legGeo, pantsMat);
+            const rightLeg = new THREE.Mesh(legGeo, pantsMat);
+            if (options.sitting) {
+                leftLeg.rotation.x = Math.PI / 2; rightLeg.rotation.x = Math.PI / 2;
+                leftLeg.position.set(-0.14, 0.48, 0.22); rightLeg.position.set(0.14, 0.48, 0.22);
+            } else {
+                leftLeg.position.set(-0.14, 0.42, 0); rightLeg.position.set(0.14, 0.42, 0);
+            }
+            g.add(leftLeg, rightLeg);
+
+            // Torso
+            const torsoY = options.sitting ? 0.92 : 1.18;
+            const torso = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.64, 0.26), shirtMat);
+            torso.position.y = torsoY;
+            g.add(torso);
+
+            // Head
+            const head = new THREE.Mesh(new THREE.SphereGeometry(0.18, 16, 16), skinMat);
+            head.position.y = torsoY + 0.5;
+            g.add(head);
+
+            for (const x of [-0.29, 0.29]) {
+                const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.05, 0.62, 8), shirtMat);
+                arm.position.set(x, torsoY - 0.01, 0); arm.rotation.z = x * 0.3; g.add(arm);
+            }
+            const hair = new THREE.Mesh(new THREE.SphereGeometry(0.19, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#15100d', roughness: 0.9 }));
+            hair.position.y = torsoY + 0.53; hair.rotation.x = -0.25; g.add(hair);
+            const shade = new THREE.Mesh(new THREE.CircleGeometry(0.42, 24), new THREE.MeshBasicMaterial({ color: '#000', transparent: true, opacity: 0.3, depthWrite: false }));
+            shade.rotation.x = -Math.PI / 2; shade.position.y = 0.01; g.add(shade);
+
+            // Uniform Gold Trim for Attendants
+            if (options.isAttendant) {
+                const badge = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.08, 0.03), new THREE.MeshBasicMaterial({ color: '#fbbf24' }));
+                badge.position.set(0.12, torsoY + 0.14, 0.14);
+                g.add(badge);
+                const tie = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.34, 0.03), new THREE.MeshBasicMaterial({ color: '#f5c975' }));
+                tie.position.set(0, torsoY + 0.06, 0.14);
+                g.add(tie);
+            }
+
+            // Glowing Phone Prop
+            if (options.holdingPhone) {
+                const phone = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.16, 0.02), new THREE.MeshBasicMaterial({ color: '#7dd3fc' }));
+                phone.position.set(0.18, torsoY + 0.06, 0.32);
+                phone.rotation.x = -0.5;
+                g.add(phone);
+            }
+
+            return g;
+        }
+
+        /* =====================================================================
+           SCENE CONSTRUCTION
+        ===================================================================== */
+        function initScene() {
+            const container = document.getElementById('canvas-container');
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color('#14171d');
+            scene.fog = new THREE.Fog('#14171d', 20, 48);
+
+            camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 90);
+            camera.rotation.order = 'YXZ';
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            container.appendChild(renderer.domElement);
+
+            raycaster = new THREE.Raycaster();
+            pointer = new THREE.Vector2();
+
+            // Lighting
+            scene.add(new THREE.AmbientLight('#f5f1e8', 0.65));
+            scene.add(new THREE.HemisphereLight('#ffffff', '#3d3024', 0.55));
+            [[0, 6.4, 0, 1.2], [0, 6, -10, 0.9], [0, 6, 10, 0.9]].forEach(([x, y, z, i]) => {
+                const pl = new THREE.PointLight('#ffe8be', i, 28);
+                pl.position.set(x, y, z);
+                scene.add(pl);
+            });
+
+            buildArchitecture();
+            buildCentralMonument();
+            buildExhibits();
+            buildVideoWall();
+            buildConsolesAndFurniture();
+            buildAttendants();
+            buildAmbientNPCs();
+            buildDustParticles();
+
+            bindEvents();
+            populateDirectory();
+            populateEditorSelect();
+            renderPlaylistDrawer();
+            initFirebase();
+            animate();
+        }
+
+        function buildArchitecture() {
+            const roomW = 28, roomL = 30, wallH = 7.0;
+            const floor = new THREE.Mesh(
+                new THREE.PlaneGeometry(roomW, roomL),
+                new THREE.MeshStandardMaterial({ map: createWoodFloorTexture(), roughness: 0.42 })
+            );
+            floor.rotation.x = -Math.PI / 2;
+            scene.add(floor);
+
+            const wallMat = new THREE.MeshStandardMaterial({ map: createWallTexture(), roughness: 0.92 });
+            [[0, wallH / 2, -roomL / 2, roomW, wallH, 0.4],
+             [0, wallH / 2, roomL / 2, roomW, wallH, 0.4],
+             [-roomW / 2, wallH / 2, 0, 0.4, wallH, roomL],
+             [roomW / 2, wallH / 2, 0, 0.4, wallH, roomL]].forEach(([x, y, z, w, h, d]) => {
+                const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wallMat);
+                mesh.position.set(x, y, z);
+                scene.add(mesh);
+            });
+
+            const ceil = new THREE.Mesh(new THREE.PlaneGeometry(roomW, roomL), new THREE.MeshStandardMaterial({ color: '#22262e' }));
+            ceil.rotation.x = Math.PI / 2; ceil.position.y = wallH; scene.add(ceil);
+
+            const skyMat = new THREE.MeshBasicMaterial({ color: '#fff5e2' });
+            for (let z = -8; z <= 8; z += 8) {
+                const p = new THREE.Mesh(new THREE.PlaneGeometry(11, 4.4), skyMat);
+                p.rotation.x = Math.PI / 2; p.position.set(0, wallH - 0.04, z); scene.add(p);
+            }
+        }
+
+        function buildCentralMonument() {
+            const g = new THREE.Group();
+            const pedMat = new THREE.MeshStandardMaterial({ color: '#e7e4de', roughness: 0.25 });
+            const step = new THREE.Mesh(new THREE.CylinderGeometry(2.5, 2.7, 0.25, 32), pedMat);
+            step.position.y = 0.125; g.add(step);
+            const plinth = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.2, 1.15, 24), pedMat);
+            plinth.position.y = 0.8; g.add(plinth);
+
+            monumentGroup = new THREE.Group();
+            monumentGroup.position.y = 2.65;
+            monumentGroup.add(new THREE.Mesh(
+                new THREE.IcosahedronGeometry(0.75, 0),
+                new THREE.MeshStandardMaterial({ color: '#f5c975', roughness: 0.18, metalness: 0.88, wireframe: true })
+            ));
+            monumentGroup.add(new THREE.Mesh(
+                new THREE.OctahedronGeometry(0.42, 0),
+                new THREE.MeshStandardMaterial({ color: '#38bdf8', emissive: '#0284c7', emissiveIntensity: 0.6 })
+            ));
+            g.add(monumentGroup);
+            scene.add(g);
+        }
+
+        function clearAndRebuildExhibits() {
+            exhibitMeshes.forEach(m => {
+                scene.remove(m.group);
+                const idx = interactables.indexOf(m.artMesh);
+                if (idx > -1) interactables.splice(idx, 1);
+            });
+            exhibitMeshes = [];
+            buildExhibits();
+            populateDirectory();
+            populateEditorSelect();
+        }
+
+        function buildExhibits() {
+            const frameMat = new THREE.MeshStandardMaterial({ color: '#1b1d22', roughness: 0.35, metalness: 0.4 });
+            const goldMat = new THREE.MeshStandardMaterial({ color: '#d9ae5f', roughness: 0.25, metalness: 0.8 });
+
+            EXHIBITS.forEach((ex, index) => {
+                const group = new THREE.Group();
+                group.position.set(ex.pos.x, ex.pos.y, ex.pos.z);
+                group.rotation.y = ex.rotY;
+
+                group.add(new THREE.Mesh(new THREE.BoxGeometry(ex.w + 0.26, ex.h + 0.26, 0.12), frameMat));
+                group.add(new THREE.Mesh(new THREE.BoxGeometry(ex.w + 0.08, ex.h + 0.08, 0.135), goldMat));
+
+                let artTex = createExhibitCanvasTexture(ex);
+                const artMesh = new THREE.Mesh(new THREE.PlaneGeometry(ex.w, ex.h), new THREE.MeshStandardMaterial({ map: artTex, roughness: 0.35 }));
+                artMesh.position.z = 0.075;
+                artMesh.userData = { type: 'exhibit', index, label: `Inspect: ${ex.title}` };
+                group.add(artMesh);
+
+                // Load custom imageUrl if provided
+                if (ex.imageUrl) {
+                    const loader = new THREE.TextureLoader();
+                    loader.setCrossOrigin('anonymous');
+                    loader.load(ex.imageUrl, (t) => {
+                        artMesh.material.map = t;
+                        artMesh.material.needsUpdate = true;
+                    });
+                }
+
+                const spot = new THREE.PointLight('#fff0cf', 0.4, 5.2);
+                spot.position.set(0, ex.h / 2 + 1.0, 1.3);
+                group.add(spot);
+
+                scene.add(group);
+                interactables.push(artMesh);
+                exhibitMeshes.push({ group, artMesh });
+            });
+        }
+
+        function buildVideoWall() {
+            const g = new THREE.Group();
+            g.position.set(0, 2.8, -14.78);
+            g.add(new THREE.Mesh(new THREE.BoxGeometry(7.2, 4.15, 0.18), new THREE.MeshStandardMaterial({ color: '#0e1015' })));
+            const screen = new THREE.Mesh(new THREE.PlaneGeometry(6.8, 3.8), new THREE.MeshBasicMaterial({ map: createVideoWallTexture() }));
+            screen.position.z = 0.1;
+            screen.userData = { type: 'video', label: 'Watch Video Theater' };
+            g.add(screen);
+            interactables.push(screen);
+            scene.add(g);
+        }
+
+        function buildConsolesAndFurniture() {
+            // Benches
+            const benchMat = new THREE.MeshStandardMaterial({ color: '#2b241f', roughness: 0.6 });
+            [[0, 0.24, -7.8], [-5.2, 0.24, 3.2], [5.2, 0.24, 3.2]].forEach(([x, y, z]) => {
+                const b = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.48, 0.85), benchMat);
+                b.position.set(x, y, z);
+                scene.add(b);
+            });
+
+            // Laptop work desk for NPC #5
+            const desk = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.08, 0.9), new THREE.MeshStandardMaterial({ color: '#1e222b' }));
+            desk.position.set(-7.5, 0.78, 9.0); scene.add(desk);
+            const laptop = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.28, 0.03), new THREE.MeshBasicMaterial({ color: '#38bdf8' }));
+            laptop.position.set(-7.5, 0.96, 8.95); scene.add(laptop);
+
+            // Potted plants
+            const potMat = new THREE.MeshStandardMaterial({ color: '#d6d3cd' });
+            const leafMat = new THREE.MeshStandardMaterial({ color: '#2d5a3f' });
+            [[-12, -13], [12, -13], [-12, 13], [12, 13]].forEach(([x, z]) => {
+                const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.38, 0.7, 16), potMat);
+                pot.position.set(x, 0.35, z); scene.add(pot);
+                const bush = new THREE.Mesh(new THREE.DodecahedronGeometry(0.65, 1), leafMat);
+                bush.position.set(x, 1.15, z); scene.add(bush);
+            });
+
+            // Glowing Map Console at Entrance
+            const cBody = new THREE.Mesh(new THREE.BoxGeometry(0.32, 1.1, 0.32), new THREE.MeshStandardMaterial({ color: '#1e222b' }));
+            cBody.position.set(3.2, 0.55, 10.2); scene.add(cBody);
+            const cFace = new THREE.Mesh(new THREE.PlaneGeometry(0.82, 0.48), new THREE.MeshBasicMaterial({ color: '#f5c975' }));
+            cFace.position.set(3.2, 1.18, 10.28); cFace.rotation.x = -0.6;
+            cFace.userData = { type: 'console', label: 'Open Museum Directory' };
+            scene.add(cFace);
+            interactables.push(cFace);
+        }
+
+        function buildAttendants() {
+            ATTENDANTS.forEach(att => {
+                const mesh = createPersonMesh('#065f46', '#0f172a', '#7c4a2d', { isAttendant: true });
+                mesh.position.set(att.x, 0, att.z);
+                mesh.rotation.y = att.rotY;
+
+                const tag = createNameTagSprite(`${att.name}`, 'rgba(6,78,59,0.9)', '#fbbf24');
+                tag.position.set(0, 2.2, 0);
+                mesh.add(tag);
+
+                // Clickable hitbox
+                const hit = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 2.0, 10), new THREE.MeshBasicMaterial({ visible: false }));
+                hit.position.y = 1.0;
+                hit.userData = { type: 'attendant', attendant: att, label: `Ask ${att.name}` };
+                mesh.add(hit);
+                interactables.push(hit);
+                att.mesh = mesh;
+
+                scene.add(mesh);
+            });
+        }
+
+        function buildAmbientNPCs() {
+            // 1. Walking visitor strolling around exhibits
+            const walker = createPersonMesh('#2563eb', '#1e293b', '#8d5524');
+            walker.position.set(-4, 0, -2);
+            const wTag = createNameTagSprite('Visitor: Kunle', 'rgba(15,23,42,0.7)', '#60a5fa');
+            wTag.position.y = 2.15; walker.add(wTag);
+            scene.add(walker);
+            ambientNPCs.push({ mesh: walker, role: 'walker', angle: 0 });
+
+            // 2. Video theater watcher
+            const watcher = createPersonMesh('#e11d48', '#18181b', '#6b4226');
+            watcher.position.set(-1.1, 0, -9.8); watcher.rotation.y = Math.PI;
+            scene.add(watcher);
+
+            // 3. Bench sitter relaxing
+            const sitter = createPersonMesh('#7c3aed', '#0f172a', '#a16640', { sitting: true });
+            sitter.position.set(5.2, 0, 3.2); sitter.rotation.y = Math.PI;
+            scene.add(sitter);
+
+            // 4. Visitor pressing glowing smartphone
+            const phoner = createPersonMesh('#d97706', '#1f2937', '#8d5524', { holdingPhone: true });
+            phoner.position.set(-5.2, 0, 3.2); phoner.rotation.y = 0.2;
+            scene.add(phoner);
+
+            // 5. Visitor working on laptop at desk
+            const worker = createPersonMesh('#0d9488', '#1e293b', '#6b4226', { sitting: true });
+            worker.position.set(-7.5, 0, 9.65); worker.rotation.y = Math.PI;
+            const lTag = createNameTagSprite('Working at Studio', 'rgba(15,23,42,0.7)', '#2dd4bf');
+            lTag.position.y = 1.95; worker.add(lTag);
+            scene.add(worker);
+        }
+
+        function buildDustParticles() {
+            const geo = new THREE.BufferGeometry();
+            const count = 180;
+            const pos = new Float32Array(count * 3);
+            for (let i = 0; i < count; i++) {
+                pos[i * 3] = (Math.random() - 0.5) * 24;
+                pos[i * 3 + 1] = Math.random() * 6 + 0.5;
+                pos[i * 3 + 2] = (Math.random() - 0.5) * 26;
+            }
+            geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+            dustParticles = new THREE.Points(geo, new THREE.PointsMaterial({ color: '#fde68a', size: 0.06, transparent: true, opacity: 0.45 }));
+            scene.add(dustParticles);
+        }
+
+        /* =====================================================================
+           MULTIPLAYER PRESENCE & CONFIG SYNC (Firebase Firestore)
+        ===================================================================== */
+        function subscribeToMuseumConfig() {
+            onSnapshot(collection(db, 'museum'), snap => {
+                const d = {}; snap.forEach(x => d[x.id] = x.data());
+                if (d.main) { VIDEO_EMBED_URL = d.main.videoUrl || ''; customQAs = d.main.customQAs || []; }
+                EXHIBITS = DEFAULT_EXHIBITS.map(e => ({ ...e, ...(d[e.id] || {}) }));
+                clearAndRebuildExhibits();
+            }, err => console.warn('Config error:', err));
+        }
+
+        let isAdmin = false;
+        async function saveMuseumConfig(ex) {
+            if (!isAdmin) return showToast('Admin sign-in required');
+            try {
+                if (ex) {
+                    const { title, year, category, desc, imageUrl } = ex;
+                    await setDoc(doc(db, 'museum', ex.id), { title, year, category, desc, imageUrl });
+                } else await setDoc(doc(db, 'museum', 'main'), { videoUrl: VIDEO_EMBED_URL, customQAs });
+                showToast('Saved for all visitors');
+            } catch (e) { console.warn(e); showToast('Save failed. Check your Firestore rules.'); }
+        }
+
+        async function adminLogin(email, password) {
+            if (!auth) return showToast('Add your Firebase config first');
+            try {
+                const { user: u } = await signInWithEmailAndPassword(auth, email, password);
+                if (!(await getDoc(doc(db, 'admins', u.uid))).exists()) { await signOut(auth); return showToast('Not an admin account'); }
+                user = u; userId = u.uid; isAdmin = true;
+                document.getElementById('btn-editor').classList.remove('hidden');
+                closeModal('login-modal'); showToast('Signed in as admin');
+            } catch (e) { console.warn(e); showToast('Sign-in failed'); }
+        }
+
+        function subscribeToPresence() {
+            if (!db || !user) return;
+            const pCol = collection(db, 'presence');
+            onSnapshot(pCol, (snap) => {
+                const now = Date.now();
+                const activeUsers = [];
+                const seenIds = new Set();
+
+                snap.forEach(docSnap => {
+                    const d = docSnap.data();
+                    if (now - (d.updatedAt || 0) < 35000) {
+                        activeUsers.push({ id: docSnap.id, ...d });
+                        seenIds.add(docSnap.id);
+
+                        if (docSnap.id !== userId) {
+                            if (!remoteAvatars[docSnap.id]) {
+                                const av = createPersonMesh(d.color || '#38bdf8', '#1e293b');
+                                const tag = createNameTagSprite(d.name || 'Guest', 'rgba(14,18,25,0.85)', '#38bdf8');
+                                tag.position.y = 2.15;
+                                av.add(tag);
+                                scene.add(av);
+                                av.position.set(d.x || 0, 0, d.z || 0);
+                                remoteAvatars[docSnap.id] = av;
+                            }
+                            remoteAvatars[docSnap.id].userData.to = new THREE.Vector3(d.x || 0, 0, d.z || 0);
+                            remoteAvatars[docSnap.id].rotation.y = (d.yaw || 0) + Math.PI;
+                        }
+                    }
+                });
+
+                Object.keys(remoteAvatars).forEach(id => {
+                    if (!seenIds.has(id)) {
+                        scene.remove(remoteAvatars[id]);
+                        delete remoteAvatars[id];
+                    }
+                });
+
+                const count = Math.max(1, activeUsers.length);
+                document.getElementById('online-count').textContent = `${count} Online`;
+                const listEl = document.getElementById('online-list');
+                listEl.innerHTML = activeUsers.map(u => `
+                    <div class="flex items-center justify-between p-3 rounded-2xl bg-white/5 border border-white/10">
+                        <div class="flex items-center gap-2.5 min-w-0">
+                            <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 shrink-0"></span>
+                            <div class="min-w-0">
+                                <div class="text-sm font-semibold text-white truncate">${esc(u.name || 'Guest')} ${u.id === userId ? '(You)' : ''}</div>
+                                <div class="text-[10px] text-slate-400 truncate">ID: ${u.id}</div>
+                            </div>
+                        </div>
+                    </div>
+                `).join('') || `<div class="text-sm text-slate-400 text-center py-4">${visitorName} (You)</div>`;
+            }, (err) => console.warn('Presence error:', err));
+        }
+
+        function syncMyPresence() {
+            if (!db || !user || !hasEntered) return;
+            const now = Date.now();
+            if (now - lastPresenceSync < 3000) return;
+            lastPresenceSync = now;
+            const ref = doc(db, 'presence', userId);
+            setDoc(ref, { name: visitorName, x: player.x, z: player.z, yaw: player.yaw, color: myAvatarColor, updatedAt: now }).catch(() => {});
+        }
+
+        /* =====================================================================
+           30+ SONG CONTINUOUS PLAYLIST AUDIO PLAYER
+        ===================================================================== */
+        function renderPlaylistDrawer() {
+            const drawer = document.getElementById('playlist-drawer');
+            drawer.innerHTML = PLAYLIST.map((t, i) => `
+                <button class="w-full text-left px-2.5 py-1.5 rounded-lg text-[11px] flex items-center justify-between ${i === currentTrackIdx ? 'bg-amber-500/25 text-amber-200 font-semibold' : 'hover:bg-white/10 text-slate-300'}" data-track-idx="${i}">
+                    <span class="truncate">${t.title}</span>
+                    <span class="text-[9px] text-slate-400 ml-2">${t.url ? 'MP3' : 'Synth'}</span>
+                </button>
+            `).join('');
+            drawer.querySelectorAll('button').forEach(btn => {
+                btn.onclick = () => playTrack(Number(btn.dataset.trackIdx));
+            });
+        }
+
+        function stopSynth() {
+            synthOscs.forEach(o => { try { o.stop(); } catch (e) {} });
+            synthOscs = [];
+        }
+
+        function playTrack(idx) {
+            currentTrackIdx = (idx + PLAYLIST.length) % PLAYLIST.length;
+            const track = PLAYLIST[currentTrackIdx];
+            document.getElementById('player-track-title').textContent = track.title;
+            isPlaying = true;
+            document.getElementById('icon-play').classList.add('hidden');
+            document.getElementById('icon-pause').classList.remove('hidden');
+            renderPlaylistDrawer();
+
+            stopSynth();
+            audioEl.pause();
+
+            const vol = Number(document.getElementById('volume-slider').value);
+            if (track.url) {
+                audioEl.src = track.url;
+                audioEl.volume = vol;
+                audioEl.play().catch(() => {});
+            } else {
+                // Soft Web Audio ambient chord fallback so every slot plays smoothly
+                if (!audioCtx) {
+                    const AC = window.AudioContext || window.webkitAudioContext;
+                    audioCtx = new AC();
+                    ambientGain = audioCtx.createGain();
+                    ambientGain.connect(audioCtx.destination);
+                }
+                if (audioCtx.state === 'suspended') audioCtx.resume();
+                ambientGain.gain.value = vol * 0.04;
+                [1, 1.25, 1.5].forEach(mult => {
+                    const osc = audioCtx.createOscillator();
+                    osc.type = 'sine';
+                    osc.frequency.value = track.freq * mult;
+                    osc.connect(ambientGain);
+                    osc.start();
+                    synthOscs.push(osc);
+                });
+            }
+        }
+
+        audioEl.addEventListener('ended', () => {
+            if (isShuffle) playTrack(Math.floor(Math.random() * PLAYLIST.length));
+            else if (isLoop || currentTrackIdx < PLAYLIST.length - 1) playTrack(currentTrackIdx + 1);
+        });
+
+        /* =====================================================================
+           ATTENDANT Q&A DIALOG
+        ===================================================================== */
+        function openAttendantDialog(att) {
+            activeAttendant = att;
+            document.getElementById('attendant-avatar-badge').textContent = att.badge;
+            document.getElementById('attendant-name').textContent = att.name;
+            document.getElementById('attendant-reply').textContent = att.greeting;
+            const tpBtn = document.getElementById('attendant-teleport-btn');
+            tpBtn.classList.add('hidden');
+
+            const quick = [
+                { label: 'Where are the certificates?', q: 'certificates' },
+                { label: 'Tell me about the founder', q: 'founder' },
+                { label: 'How do I play the video?', q: 'video' },
+                { label: 'How can I contact / hire?', q: 'contact' }
+            ];
+            const wrap = document.getElementById('attendant-quick-btns');
+            wrap.innerHTML = quick.map(item => `<button class="text-left px-3 py-2 rounded-xl bg-white/10 hover:bg-emerald-600/40 text-xs text-slate-200 border border-white/10 transition" data-q="${item.q}">${item.label}</button>`).join('');
+            wrap.querySelectorAll('button').forEach(b => b.onclick = () => answerAttendantQuestion(b.dataset.q));
+            showModal('attendant-modal');
+        }
+
+        async function answerAttendantQuestion(rawQ) {
+            const box = document.getElementById('attendant-reply'), who = activeAttendant;
+            const q = rawQ.toLowerCase();
+            let ans = "I'd be happy to help you explore! Try asking about the certificates, the founder's story, the video theater, or the projects wing.";
+            let targetZone = null;
+
+            const customHit = customQAs.find(c => q.includes(c.q.toLowerCase()));
+            if (customHit) {
+                ans = customHit.a;
+            } else if (q.includes('cert') || q.includes('award')) {
+                ans = "All 5 official Certificates & Awards are displayed along the East Wall. Click the button below and I'll take you right there!";
+                targetZone = TELEPORT_ZONES.find(z => z.id === 'certificates');
+            } else if (q.includes('founder') || q.includes('about') || q.includes('story')) {
+                ans = "The founder's story, studio moments, and vision are showcased on the West Wall in the About Me Wing.";
+                targetZone = TELEPORT_ZONES.find(z => z.id === 'about');
+            } else if (q.includes('video') || q.includes('watch') || q.includes('theater')) {
+                ans = "Walk straight to the North Wall Video Theater and click the giant screen to watch the featured presentation!";
+                targetZone = TELEPORT_ZONES.find(z => z.id === 'theater');
+            } else if (q.includes('contact') || q.includes('hire') || q.includes('work')) {
+                ans = "You can reach out via the contact details shown inside the Exhibits, or use the Edit Museum panel to update contact information anytime.";
+            } else if (q.includes('project')) {
+                ans = "The Featured Projects Wing flanks the giant Video Theater on the North Wall.";
+                targetZone = TELEPORT_ZONES.find(z => z.id === 'projects');
+            }
+
+            if (!customHit) {
+                box.textContent = 'Thinking…';
+                try {
+                    const r = await fetch('/api/ask', { method: 'POST', body: JSON.stringify({ question: rawQ, guide: who.name }) });
+                    if (r.ok) ans = (await r.json()).answer || ans;
+                } catch (e) {}
+                if (who !== activeAttendant) return;
+            }
+            box.textContent = ans;
+            const tpBtn = document.getElementById('attendant-teleport-btn');
+            if (targetZone) {
+                tpBtn.classList.remove('hidden');
+                tpBtn.textContent = `Take Me to ${targetZone.name} →`;
+                tpBtn.onclick = () => {
+                    player.targetPos = { x: targetZone.pos.x, z: targetZone.pos.z };
+                    player.targetYaw = targetZone.yaw;
+                    closeModal('attendant-modal');
+                };
+            } else {
+                tpBtn.classList.add('hidden');
+            }
+        }
+
+        /* =====================================================================
+           UI HELPERS & EDITOR
+        ===================================================================== */
+        const esc = t => String(t).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+        function showToast(msg) {
+            const el = document.getElementById('toast-msg');
+            el.textContent = msg;
+            el.style.opacity = '1';
+            setTimeout(() => { el.style.opacity = '0'; }, 2400);
+        }
+
+        function showModal(id) { const el = document.getElementById(id); el.classList.remove('hidden'); el.classList.add('flex'); }
+        function closeModal(id) { const el = document.getElementById(id); el.classList.add('hidden'); el.classList.remove('flex'); }
+        function isAnyModalOpen() {
+            return ['exhibit-modal', 'video-modal', 'map-modal', 'online-modal', 'attendant-modal', 'editor-modal', 'login-modal'].some(id => !document.getElementById(id).classList.contains('hidden'));
+        }
+
+        function openExhibitModal(index) {
+            activeExhibitIndex = (index + EXHIBITS.length) % EXHIBITS.length;
+            const ex = EXHIBITS[activeExhibitIndex];
+            document.getElementById('exhibit-img').src = ex.imageUrl || exhibitDataUrls[ex.id];
+            document.getElementById('exhibit-category').textContent = ex.category;
+            document.getElementById('exhibit-year').textContent = ex.year;
+            document.getElementById('exhibit-title').textContent = ex.title;
+            document.getElementById('exhibit-desc').textContent = ex.desc;
+            document.getElementById('exhibit-meta').textContent = `Location: ${ex.wing}`;
+            showModal('exhibit-modal');
+        }
+
+        function openVideoModal() {
+            const box = document.getElementById('video-container');
+            if (VIDEO_EMBED_URL) {
+                box.innerHTML = `<div class="aspect-video w-full rounded-2xl overflow-hidden bg-black"><iframe src="${VIDEO_EMBED_URL}" class="w-full h-full" allowfullscreen></iframe></div>`;
+            } else {
+                box.innerHTML = `<div class="aspect-video w-full rounded-2xl bg-slate-900 border border-white/15 flex flex-col items-center justify-center text-center p-6">
+                    <h4 class="text-xl font-bold text-white mb-2">No Video URL Set Yet</h4>
+                    <p class="text-sm text-slate-300 max-w-md">Click <strong>Edit Museum</strong> in the top bar and paste your YouTube embed link or MP4 URL to play it right here!</p>
+                </div>`;
+            }
+            showModal('video-modal');
+        }
+
+        function populateDirectory() {
+            const zGrid = document.getElementById('zone-teleport-grid');
+            zGrid.innerHTML = TELEPORT_ZONES.map(z => `<button class="text-left p-3 rounded-2xl bg-white/5 hover:bg-amber-500/20 border border-white/10 hover:border-amber-400/50 transition" data-zx="${z.pos.x}" data-zz="${z.pos.z}" data-zy="${z.yaw}"><div class="text-sm font-semibold text-white">${z.name}</div><div class="text-xs text-slate-400">${z.desc}</div></button>`).join('');
+            zGrid.querySelectorAll('button').forEach(b => b.onclick = () => {
+                player.targetPos = { x: Number(b.dataset.zx), z: Number(b.dataset.zz) };
+                player.targetYaw = Number(b.dataset.zy);
+                closeModal('map-modal');
+            });
+
+            const list = document.getElementById('exhibit-directory-list');
+            list.innerHTML = EXHIBITS.map((ex, idx) => `<div class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-white/5 border border-white/10"><div class="min-w-0"><div class="text-xs font-semibold text-white truncate">${ex.title}</div><div class="text-[10px] text-amber-300">${ex.category} • ${ex.year}</div></div><button class="px-3 py-1 rounded-lg bg-amber-500/20 text-amber-300 text-xs font-semibold" data-eidx="${idx}">View</button></div>`).join('');
+            list.querySelectorAll('button').forEach(b => b.onclick = () => { closeModal('map-modal'); openExhibitModal(Number(b.dataset.eidx)); });
+        }
+
+        function populateEditorSelect() {
+            const sel = document.getElementById('editor-exhibit-select');
+            sel.innerHTML = EXHIBITS.map((ex, i) => `<option value="${i}">${i + 1}. ${ex.title} (${ex.wing})</option>`).join('');
+            loadExhibitIntoEditor(0);
+        }
+
+        function loadExhibitIntoEditor(idx) {
+            const ex = EXHIBITS[idx];
+            if (!ex) return;
+            document.getElementById('editor-ex-title').value = ex.title || '';
+            document.getElementById('editor-ex-year').value = ex.year || '';
+            document.getElementById('editor-ex-category').value = ex.category || '';
+            document.getElementById('editor-ex-desc').value = ex.desc || '';
+            document.getElementById('editor-ex-img-url').value = ex.imageUrl || '';
+        }
+
+        /* =====================================================================
+           EVENT BINDINGS
+        ===================================================================== */
+        function bindEvents() {
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+
+            // Enter Museum with Name
+            document.getElementById('btn-enter').onclick = () => {
+                const inputName = document.getElementById('visitor-name-input').value.trim();
+                visitorName = inputName || 'Visitor';
+                const colors = ['#38bdf8', '#a78bfa', '#f472b6', '#fbbf24', '#34d399'];
+                myAvatarColor = colors[Math.floor(Math.random() * colors.length)];
+                hasEntered = true;
+
+                document.getElementById('welcome-overlay').style.opacity = '0';
+                setTimeout(() => document.getElementById('welcome-overlay').classList.add('hidden'), 600);
+                ['hud-bar', 'mobile-controls', 'crosshair-wrap'].forEach(id => document.getElementById(id).style.opacity = '1');
+                showToast(`Welcome, ${visitorName}!`);
+                syncMyPresence();
+            };
+
+            // HUD Buttons
+            document.getElementById('btn-map').onclick = () => showModal('map-modal');
+            document.getElementById('btn-online').onclick = () => showModal('online-modal');
+            document.getElementById('btn-editor').onclick = () => {
+                document.getElementById('editor-video-url').value = VIDEO_EMBED_URL;
+                showModal('editor-modal');
+            };
+            document.getElementById('btn-music-toggle').onclick = () => document.getElementById('music-player-panel').classList.toggle('hidden');
+            document.getElementById('music-close').onclick = () => document.getElementById('music-player-panel').classList.add('hidden');
+
+            const checkHash = () => { if (location.hash === '#admin') showModal('login-modal'); };
+            window.addEventListener('hashchange', checkHash); checkHash();
+            document.getElementById('login-cancel').onclick = () => closeModal('login-modal');
+            document.getElementById('login-form').onsubmit = e => { e.preventDefault(); adminLogin(document.getElementById('login-email').value, document.getElementById('login-pass').value); };
+
+            // Modal Closes
+            ['exhibit', 'video', 'map', 'online', 'attendant', 'editor'].forEach(p => {
+                document.getElementById(`${p}-close`).onclick = () => closeModal(`${p}-modal`);
+            });
+            document.getElementById('btn-prev-exhibit').onclick = () => openExhibitModal(activeExhibitIndex - 1);
+            document.getElementById('btn-next-exhibit').onclick = () => openExhibitModal(activeExhibitIndex + 1);
+
+            // Attendant form
+            document.getElementById('attendant-form').onsubmit = (e) => {
+                e.preventDefault();
+                const q = document.getElementById('attendant-question-input').value.trim();
+                if (q) { answerAttendantQuestion(q); document.getElementById('attendant-question-input').value = ''; }
+            };
+
+            // Editor events
+            document.getElementById('editor-exhibit-select').onchange = (e) => loadExhibitIntoEditor(Number(e.target.value));
+            document.getElementById('btn-save-video').onclick = () => {
+                VIDEO_EMBED_URL = document.getElementById('editor-video-url').value.trim();
+                saveMuseumConfig();
+            };
+            document.getElementById('editor-ex-file').onchange = (e) => {
+                const file = e.target.files[0];
+                if (!file) return;
+                const reader = new FileReader();
+                reader.onload = () => { const im = new Image(); im.onload = () => {
+                    const k = Math.min(1, 1200 / Math.max(im.width, im.height)), c = document.createElement('canvas');
+                    c.width = im.width * k; c.height = im.height * k; c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+                    document.getElementById('editor-ex-img-url').value = c.toDataURL('image/jpeg', 0.75); showToast('Photo ready. Click Save.');
+                }; im.src = reader.result; };
+                reader.readAsDataURL(file);
+            };
+            document.getElementById('btn-save-exhibit').onclick = () => {
+                const idx = Number(document.getElementById('editor-exhibit-select').value);
+                EXHIBITS[idx] = {
+                    ...EXHIBITS[idx],
+                    title: document.getElementById('editor-ex-title').value.trim() || EXHIBITS[idx].title,
+                    year: document.getElementById('editor-ex-year').value.trim() || '2026',
+                    category: document.getElementById('editor-ex-category').value.trim() || 'Exhibit',
+                    desc: document.getElementById('editor-ex-desc').value.trim(),
+                    imageUrl: document.getElementById('editor-ex-img-url').value.trim()
+                };
+                clearAndRebuildExhibits();
+                saveMuseumConfig(EXHIBITS[idx]);
+            };
+            document.getElementById('btn-add-qa').onclick = () => {
+                const q = document.getElementById('editor-qa-q').value.trim();
+                const a = document.getElementById('editor-qa-a').value.trim();
+                if (!q || !a) return;
+                customQAs.push({ q, a });
+                document.getElementById('editor-qa-q').value = '';
+                document.getElementById('editor-qa-a').value = '';
+                saveMuseumConfig();
+            };
+
+            // Music player events
+            document.getElementById('btn-play-pause').onclick = () => {
+                if (!isPlaying) playTrack(currentTrackIdx);
+                else {
+                    isPlaying = false; audioEl.pause(); stopSynth();
+                    document.getElementById('icon-play').classList.remove('hidden');
+                    document.getElementById('icon-pause').classList.add('hidden');
+                }
+            };
+            document.getElementById('btn-prev-track').onclick = () => playTrack(currentTrackIdx - 1);
+            document.getElementById('btn-next-track').onclick = () => playTrack(isShuffle ? Math.floor(Math.random() * PLAYLIST.length) : currentTrackIdx + 1);
+            document.getElementById('btn-shuffle').onclick = (e) => { isShuffle = !isShuffle; e.currentTarget.classList.toggle('text-amber-400', isShuffle); };
+            document.getElementById('btn-loop').onclick = (e) => { isLoop = !isLoop; e.currentTarget.classList.toggle('text-amber-400', isLoop); };
+            document.getElementById('btn-toggle-playlist').onclick = () => document.getElementById('playlist-drawer').classList.toggle('hidden');
+            document.getElementById('volume-slider').oninput = (e) => {
+                const v = Number(e.target.value);
+                audioEl.volume = v;
+                if (ambientGain) ambientGain.gain.value = v * 0.04;
+            };
+            document.getElementById('upload-mp3-input').onchange = (e) => {
+                const f = e.target.files[0];
+                if (!f) return;
+                const url = URL.createObjectURL(f);
+                PLAYLIST.push({ id: PLAYLIST.length + 1, title: `${PLAYLIST.length + 1}. ${f.name}`, url });
+                renderPlaylistDrawer();
+                playTrack(PLAYLIST.length - 1);
+                showToast(`Added "${f.name}" to playlist`);
+            };
+
+            // Keyboard & Touch D-Pad
+            window.addEventListener('keydown', e => {
+                if (e.target.matches('input, textarea') && e.key !== 'Escape') return;
+                const k = e.key.toLowerCase();
+                if (k === 'w') keys.w = true; if (k === 'a') keys.a = true;
+                if (k === 's') keys.s = true; if (k === 'd') keys.d = true;
+                if (e.key === 'ArrowUp') keys.up = true; if (e.key === 'ArrowDown') keys.down = true;
+                if (e.key === 'ArrowLeft') keys.left = true; if (e.key === 'ArrowRight') keys.right = true;
+                if (e.key === 'Escape') ['exhibit-modal', 'video-modal', 'map-modal', 'online-modal', 'attendant-modal', 'editor-modal', 'login-modal'].forEach(closeModal);
+            });
+            window.addEventListener('keyup', e => {
+                const k = e.key.toLowerCase();
+                if (k === 'w') keys.w = false; if (k === 'a') keys.a = false;
+                if (k === 's') keys.s = false; if (k === 'd') keys.d = false;
+                if (e.key === 'ArrowUp') keys.up = false; if (e.key === 'ArrowDown') keys.down = false;
+                if (e.key === 'ArrowLeft') keys.left = false; if (e.key === 'ArrowRight') keys.right = false;
+            });
+
+            const bindPad = (id, keyName) => {
+                const el = document.getElementById(id);
+                const on = e => { e.preventDefault(); keys[keyName] = true; };
+                const off = e => { e.preventDefault(); keys[keyName] = false; };
+                el.addEventListener('mousedown', on); el.addEventListener('mouseup', off); el.addEventListener('mouseleave', off);
+                el.addEventListener('touchstart', on, { passive: false }); el.addEventListener('touchend', off, { passive: false });
+            };
+            bindPad('pad-up', 'w'); bindPad('pad-down', 's'); bindPad('pad-left', 'a'); bindPad('pad-right', 'd');
+
+            // Pointer look & click
+            const dom = renderer.domElement;
+            dom.addEventListener('pointerdown', e => {
+                if (!hasEntered || isAnyModalOpen()) return;
+                isDragging = true; dragMoved = false; lastPointer.x = e.clientX; lastPointer.y = e.clientY;
+            });
+            window.addEventListener('pointermove', e => {
+                pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
+                pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
+                if (isDragging && hasEntered && !isAnyModalOpen()) {
+                    const dx = e.clientX - lastPointer.x, dy = e.clientY - lastPointer.y;
+                    if (Math.abs(dx) > 3 || Math.abs(dy) > 3) dragMoved = true;
+                    player.yaw -= dx * 0.0042;
+                    player.pitch = Math.max(-0.55, Math.min(0.55, player.pitch - dy * 0.0038));
+                    player.targetYaw = null;
+                    lastPointer.x = e.clientX; lastPointer.y = e.clientY;
+                }
+                const tt = document.getElementById('hover-tooltip');
+                tt.style.left = `${e.clientX}px`; tt.style.top = `${e.clientY}px`;
+            });
+            window.addEventListener('pointerup', () => {
+                if (isDragging && !dragMoved && hasEntered && !isAnyModalOpen() && hoveredObject) {
+                    const d = hoveredObject.userData;
+                    if (d.type === 'exhibit') openExhibitModal(d.index);
+                    else if (d.type === 'video') openVideoModal();
+                    else if (d.type === 'console') showModal('map-modal');
+                    else if (d.type === 'attendant') openAttendantDialog(d.attendant);
+                }
+                isDragging = false;
+            });
+        }
+
+        /* =====================================================================
+           MAIN RENDER & ANIMATION LOOP
+        ===================================================================== */
+        function animate() {
+            requestAnimationFrame(animate);
+            const dt = Math.min(clock.getDelta(), 0.05);
+            const elapsed = clock.elapsedTime;
+
+            if (monumentGroup) {
+                monumentGroup.rotation.y = elapsed * 0.35;
+                monumentGroup.position.y = 2.65 + Math.sin(elapsed * 1.4) * 0.1;
+            }
+            if (dustParticles) dustParticles.rotation.y = elapsed * 0.015;
+
+            // Animate ambient walking NPC
+            ambientNPCs.forEach(npc => {
+                if (npc.role === 'walker') {
+                    npc.angle += dt * 0.18;
+                    const nx = Math.cos(npc.angle) * 7.8;
+                    const nz = Math.sin(npc.angle) * 8.2;
+                    npc.mesh.rotation.y = Math.atan2(nx - npc.mesh.position.x, nz - npc.mesh.position.z);
+                    npc.mesh.position.set(nx, 0, nz);
+                }
+            });
+
+            if (!hasEntered) {
+                const a = elapsed * 0.12;
+                camera.position.set(Math.sin(a) * 12, 3.4, Math.cos(a) * 12);
+                camera.lookAt(0, 2.0, -2.0);
+            } else {
+                if (player.targetPos) {
+                    player.x += (player.targetPos.x - player.x) * Math.min(1, dt * 5);
+                    player.z += (player.targetPos.z - player.z) * Math.min(1, dt * 5);
+                    if (Math.hypot(player.targetPos.x - player.x, player.targetPos.z - player.z) < 0.08) player.targetPos = null;
+                }
+                if (player.targetYaw !== null) {
+                    player.yaw += (player.targetYaw - player.yaw) * Math.min(1, dt * 5);
+                    if (Math.abs(player.targetYaw - player.yaw) < 0.02) player.targetYaw = null;
+                }
+                if (!isAnyModalOpen()) {
+                    let f = 0, s = 0;
+                    if (keys.w || keys.up) f += 1; if (keys.s || keys.down) f -= 1;
+                    if (keys.a || keys.left) s -= 1; if (keys.d || keys.right) s += 1;
+                    if (f || s) {
+                        player.targetPos = null;
+                        player.x += (-Math.sin(player.yaw) * f + Math.cos(player.yaw) * s) * player.speed * dt;
+                        player.z += (-Math.cos(player.yaw) * f - Math.sin(player.yaw) * s) * player.speed * dt;
+                    }
+                }
+                player.x = Math.max(-12.4, Math.min(12.4, player.x));
+                player.z = Math.max(-13.2, Math.min(13.2, player.z));
+                const dC = Math.hypot(player.x, player.z);
+                if (dC < 3.0) { player.x *= 3.0 / (dC || 0.01); player.z *= 3.0 / (dC || 0.01); }
+
+                const walking = !isAnyModalOpen() && Object.values(keys).some(Boolean);
+                camera.position.set(player.x, player.y + (walking ? Math.sin(elapsed * 9) * 0.035 : 0), player.z);
+                ATTENDANTS.forEach(a => {
+                    const near = Math.hypot(player.x - a.x, player.z - a.z) < 4.5;
+                    const want = near ? Math.atan2(player.x - a.x, player.z - a.z) : a.rotY;
+                    a.mesh.rotation.y += Math.atan2(Math.sin(want - a.mesh.rotation.y), Math.cos(want - a.mesh.rotation.y)) * Math.min(1, dt * 4);
+                });
+                Object.values(remoteAvatars).forEach(m => m.userData.to && m.position.lerp(m.userData.to, Math.min(1, dt * 2)));
+                camera.rotation.y = player.yaw;
+                camera.rotation.x = player.pitch;
+
+                let zName = 'Grand Atrium';
+                if (player.z < -8.5) zName = 'Video Theater & North Wall';
+                else if (player.z < -4.5) zName = 'Projects Gallery';
+                else if (player.x < -6.0) zName = 'About Me Wing';
+                else if (player.x > 6.0) zName = 'Certificates Wing';
+                document.getElementById('zone-name').textContent = zName;
+
+                syncMyPresence();
+
+                if (!isAnyModalOpen()) {
+                    raycaster.setFromCamera(pointer, camera);
+                    const hits = raycaster.intersectObjects(interactables, false);
+                    const tt = document.getElementById('hover-tooltip');
+                    const ch = document.getElementById('crosshair');
+                    if (hits.length > 0 && hits[0].distance < 16) {
+                        hoveredObject = hits[0].object;
+                        document.getElementById('hover-tooltip-text').textContent = hoveredObject.userData.label;
+                        tt.style.opacity = '1'; ch.classList.add('active'); document.body.style.cursor = 'pointer';
+                    } else {
+                        hoveredObject = null; tt.style.opacity = '0'; ch.classList.remove('active'); document.body.style.cursor = 'default';
+                    }
+                }
+            }
+            renderer.render(scene, camera);
+        }
+
+        window.onload = initScene;
+    </script>
+</body>
+</html>
